@@ -11,6 +11,12 @@ Jenkins pipeline, and run on Kubernetes.
 buttons appear on mobile). Collect the stars, stomp or dodge the
 patrolling blobs, mind the gaps, and reach the flag. You have 3 lives.
 
+## Screenshots
+
+![Jump Quest game running locally in the browser](docs/screenshots/game.png)
+
+*Jump Quest game running locally in the browser.*
+
 ## Architecture
 
 ```mermaid
