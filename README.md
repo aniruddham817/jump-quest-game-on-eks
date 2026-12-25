@@ -17,6 +17,18 @@ patrolling blobs, mind the gaps, and reach the flag. You have 3 lives.
 
 *Jump Quest game running locally in the browser.*
 
+![Later gameplay: 6 of 12 stars collected, score 750](docs/screenshots/gameplay-advanced.png)
+
+*Later gameplay: 6 of 12 stars collected, score 750.*
+
+![Win screen after reaching the flag with all 12 stars](docs/screenshots/game-won.png)
+
+*Win screen after reaching the flag with all 12 stars.*
+
+![Deployment architecture: Jenkins, registry, Terraform and EKS](docs/screenshots/architecture.png)
+
+*Deployment architecture: Jenkins, registry, Terraform and EKS.*
+
 ## Architecture
 
 ```mermaid
