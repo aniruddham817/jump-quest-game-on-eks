@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: jump-quest
+  namespace: jump-quest
+  labels:
+    app: jump-quest
+    app.kubernetes.io/part-of: jump-quest-game-on-eks
+spec:
+  type: LoadBalancer
+  selector:
+    app: jump-quest
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

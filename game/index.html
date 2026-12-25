@@ -1,0 +1,451 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jump Quest</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 0.75rem;
+    background: #101623; color: #e8eef7;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    padding: 1rem;
+  }
+  h1 { margin: 0; font-size: 1.6rem; letter-spacing: 0.04em; }
+  p.hint { margin: 0; color: #9fb2c8; font-size: 0.92rem; text-align: center; }
+  canvas {
+    width: min(960px, 100%); height: auto; aspect-ratio: 16 / 9;
+    background: linear-gradient(#79b5e0 0%, #bfe3f5 70%, #e8f6fd 100%);
+    border: 3px solid #2b3a52; border-radius: 12px;
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+    touch-action: none;
+  }
+  .controls { display: flex; gap: 0.6rem; }
+  .controls button {
+    font: inherit; font-weight: 600; cursor: pointer;
+    background: #1d2a42; color: #e8eef7;
+    border: 1px solid #3a4f73; border-radius: 10px;
+    padding: 0.65rem 1.4rem; user-select: none; -webkit-user-select: none;
+  }
+  .controls button:active { background: #2b3f63; }
+  @media (hover: hover) and (pointer: fine) {
+    .controls { display: none; }
+  }
+</style>
+</head>
+<body>
+<h1>Jump Quest</h1>
+<p class="hint">Move with &larr; &rarr; or A/D &middot; Jump with &uarr;, W or Space &middot;
+Collect every star, dodge the patrolling blobs, reach the flag.</p>
+<canvas id="game" width="960" height="540" aria-label="Jump Quest game canvas"></canvas>
+<div class="controls">
+  <button id="btn-left" type="button">&larr;</button>
+  <button id="btn-jump" type="button">Jump</button>
+  <button id="btn-right" type="button">&rarr;</button>
+</div>
+
+<script>
+'use strict';
+
+/*
+ * Jump Quest — a small original canvas platformer written for this
+ * project. Everything (art, level layout, physics) is drawn and coded
+ * from scratch in this single file; there are no external assets.
+ */
+
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+
+const VIEW_W = canvas.width;
+const VIEW_H = canvas.height;
+const WORLD_W = 2600;
+const GRAVITY = 0.55;
+const MOVE_SPEED = 4.2;
+const JUMP_SPEED = -13.5;
+
+// ---- Level data (x, y, width, height) ---------------------------------
+const platforms = [
+  { x: 0,    y: 500, w: 620, h: 40 },
+  { x: 700,  y: 500, w: 420, h: 40 },
+  { x: 1210, y: 500, w: 460, h: 40 },
+  { x: 1760, y: 500, w: 840, h: 40 },
+  { x: 210,  y: 410, w: 150, h: 18 },
+  { x: 460,  y: 330, w: 140, h: 18 },
+  { x: 780,  y: 395, w: 150, h: 18 },
+  { x: 1010, y: 310, w: 140, h: 18 },
+  { x: 1300, y: 400, w: 160, h: 18 },
+  { x: 1560, y: 320, w: 140, h: 18 },
+  { x: 1880, y: 405, w: 150, h: 18 },
+  { x: 2140, y: 325, w: 150, h: 18 },
+];
+
+const starSpots = [
+  [270, 372], [520, 292], [845, 357], [1075, 272], [1375, 362],
+  [1625, 282], [1945, 367], [2205, 287], [650, 452], [1160, 452],
+  [1715, 452], [2420, 452],
+];
+
+const goal = { x: 2480, y: 408, w: 14, h: 92 };
+
+function makeBlobs() {
+  return [
+    { x: 880,  y: 468, w: 36, h: 32, min: 730,  max: 1050, dir: 1,  speed: 1.1, alive: true },
+    { x: 1420, y: 468, w: 36, h: 32, min: 1240, max: 1580, dir: -1, speed: 1.3, alive: true },
+    { x: 2020, y: 468, w: 36, h: 32, min: 1820, max: 2260, dir: 1,  speed: 1.5, alive: true },
+  ];
+}
+
+// ---- Game state --------------------------------------------------------
+const keys = { left: false, right: false, jump: false };
+let player;
+let stars;
+let blobs;
+let cameraX;
+let score;
+let lives;
+let state; // 'playing' | 'won' | 'gameover'
+let messageUntil;
+
+function resetPlayer() {
+  player = { x: 60, y: 430, w: 34, h: 44, vx: 0, vy: 0, onGround: false, facing: 1 };
+}
+
+function resetGame() {
+  resetPlayer();
+  stars = starSpots.map(([x, y]) => ({ x, y, r: 12, taken: false }));
+  blobs = makeBlobs();
+  cameraX = 0;
+  score = 0;
+  lives = 3;
+  state = 'playing';
+  messageUntil = 0;
+}
+
+resetGame();
+
+// ---- Input -------------------------------------------------------------
+const keyMap = {
+  ArrowLeft: 'left', KeyA: 'left',
+  ArrowRight: 'right', KeyD: 'right',
+  ArrowUp: 'jump', KeyW: 'jump', Space: 'jump',
+};
+
+window.addEventListener('keydown', (event) => {
+  const action = keyMap[event.code];
+  if (action) {
+    keys[action] = true;
+    event.preventDefault();
+  }
+  if ((state === 'won' || state === 'gameover') &&
+      (event.code === 'Enter' || event.code === 'Space')) {
+    resetGame();
+  }
+});
+
+window.addEventListener('keyup', (event) => {
+  const action = keyMap[event.code];
+  if (action) {
+    keys[action] = false;
+    event.preventDefault();
+  }
+});
+
+function bindButton(id, action) {
+  const el = document.getElementById(id);
+  const on = (event) => { keys[action] = true; event.preventDefault(); };
+  const off = (event) => { keys[action] = false; event.preventDefault(); };
+  el.addEventListener('pointerdown', on);
+  el.addEventListener('pointerup', off);
+  el.addEventListener('pointerleave', off);
+  el.addEventListener('pointercancel', off);
+}
+bindButton('btn-left', 'left');
+bindButton('btn-right', 'right');
+bindButton('btn-jump', 'jump');
+
+canvas.addEventListener('pointerdown', () => {
+  if (state === 'won' || state === 'gameover') resetGame();
+});
+
+// ---- Physics helpers ---------------------------------------------------
+function overlaps(a, b) {
+  return a.x < b.x + b.w && a.x + a.w > b.x &&
+         a.y < b.y + b.h && a.y + a.h > b.y;
+}
+
+function loseLife(reason) {
+  lives -= 1;
+  if (lives <= 0) {
+    state = 'gameover';
+    return;
+  }
+  messageUntil = performance.now() + 1400;
+  resetPlayer();
+  console.log(reason);
+}
+
+// ---- Update ------------------------------------------------------------
+function update() {
+  if (state !== 'playing') return;
+
+  // Horizontal movement.
+  player.vx = 0;
+  if (keys.left)  { player.vx = -MOVE_SPEED; player.facing = -1; }
+  if (keys.right) { player.vx = MOVE_SPEED;  player.facing = 1; }
+  player.x += player.vx;
+  player.x = Math.max(0, Math.min(WORLD_W - player.w, player.x));
+  for (const p of platforms) {
+    if (overlaps(player, p)) {
+      if (player.vx > 0) player.x = p.x - player.w;
+      else if (player.vx < 0) player.x = p.x + p.w;
+    }
+  }
+
+  // Vertical movement with gravity and platform landing.
+  player.vy += GRAVITY;
+  if (keys.jump && player.onGround) {
+    player.vy = JUMP_SPEED;
+    player.onGround = false;
+  }
+  player.y += player.vy;
+  player.onGround = false;
+  for (const p of platforms) {
+    if (overlaps(player, p)) {
+      if (player.vy > 0 && player.y + player.h - player.vy <= p.y + 1) {
+        player.y = p.y - player.h;
+        player.vy = 0;
+        player.onGround = true;
+      } else if (player.vy < 0) {
+        player.y = p.y + p.h;
+        player.vy = 0;
+      }
+    }
+  }
+
+  // Fell into a gap.
+  if (player.y > VIEW_H + 80) {
+    loseLife('fell');
+    return;
+  }
+
+  // Stars.
+  for (const star of stars) {
+    if (!star.taken &&
+        Math.abs(player.x + player.w / 2 - star.x) < 34 &&
+        Math.abs(player.y + player.h / 2 - star.y) < 40) {
+      star.taken = true;
+      score += 100;
+    }
+  }
+
+  // Patrolling blobs: stomp from above, otherwise lose a life.
+  for (const blob of blobs) {
+    if (!blob.alive) continue;
+    blob.x += blob.dir * blob.speed;
+    if (blob.x < blob.min) { blob.x = blob.min; blob.dir = 1; }
+    if (blob.x > blob.max) { blob.x = blob.max; blob.dir = -1; }
+
+    if (overlaps(player, blob)) {
+      const stomping = player.vy > 1 && player.y + player.h - blob.y < 22;
+      if (stomping) {
+        blob.alive = false;
+        player.vy = -8.5;
+        score += 150;
+      } else {
+        loseLife('blob');
+        return;
+      }
+    }
+  }
+
+  // Goal flag.
+  if (overlaps(player, goal)) {
+    state = 'won';
+    score += lives * 200;
+    return;
+  }
+
+  // Camera follows, clamped to the world.
+  cameraX = Math.max(0, Math.min(WORLD_W - VIEW_W,
+    player.x + player.w / 2 - VIEW_W / 2));
+}
+
+// ---- Drawing -----------------------------------------------------------
+function drawStar(x, y, r, rotation) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rotation);
+  ctx.beginPath();
+  for (let i = 0; i < 10; i += 1) {
+    const radius = i % 2 === 0 ? r : r * 0.45;
+    const angle = (Math.PI / 5) * i - Math.PI / 2;
+    const px = Math.cos(angle) * radius;
+    const py = Math.sin(angle) * radius;
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fillStyle = '#f7c948';
+  ctx.strokeStyle = '#b7791f';
+  ctx.lineWidth = 2;
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawPlayer(x, y) {
+  const cx = x + player.w / 2;
+  // Body: a little teal explorer with a backpack.
+  ctx.fillStyle = '#0e7c86';
+  ctx.beginPath();
+  ctx.roundRect(x + 4, y + 14, player.w - 8, 24, 7);
+  ctx.fill();
+  // Backpack behind the facing direction.
+  ctx.fillStyle = '#e07a3f';
+  const packX = player.facing === 1 ? x - 2 : x + player.w - 8;
+  ctx.beginPath();
+  ctx.roundRect(packX, y + 16, 10, 18, 4);
+  ctx.fill();
+  // Head.
+  ctx.fillStyle = '#f2c79b';
+  ctx.beginPath();
+  ctx.arc(cx, y + 10, 10, 0, Math.PI * 2);
+  ctx.fill();
+  // Cap brim pointing the way we face.
+  ctx.fillStyle = '#14532d';
+  ctx.beginPath();
+  ctx.arc(cx, y + 8, 10.5, Math.PI, Math.PI * 2);
+  ctx.fill();
+  ctx.fillRect(player.facing === 1 ? cx : cx - 15, y + 6, 15, 4);
+  // Eye.
+  ctx.fillStyle = '#17202a';
+  ctx.beginPath();
+  ctx.arc(cx + player.facing * 4, y + 11, 1.8, 0, Math.PI * 2);
+  ctx.fill();
+  // Boots.
+  ctx.fillStyle = '#3b2f2f';
+  ctx.fillRect(x + 5, y + 38, 10, 6);
+  ctx.fillRect(x + player.w - 15, y + 38, 10, 6);
+}
+
+function drawBlob(blob, x) {
+  const squash = 1 + Math.sin(performance.now() / 140 + blob.x) * 0.06;
+  const w = blob.w * squash;
+  const h = blob.h / squash;
+  ctx.fillStyle = '#7c4dbd';
+  ctx.beginPath();
+  ctx.ellipse(x + blob.w / 2, blob.y + blob.h - h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(x + blob.w / 2 - 7, blob.y + 13, 5, 0, Math.PI * 2);
+  ctx.arc(x + blob.w / 2 + 7, blob.y + 13, 5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#17202a';
+  ctx.beginPath();
+  ctx.arc(x + blob.w / 2 - 7 + blob.dir * 2, blob.y + 13, 2.4, 0, Math.PI * 2);
+  ctx.arc(x + blob.w / 2 + 7 + blob.dir * 2, blob.y + 13, 2.4, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function draw() {
+  ctx.clearRect(0, 0, VIEW_W, VIEW_H);
+
+  // Distant hills (parallax).
+  ctx.fillStyle = '#9fd0a8';
+  for (let i = 0; i < 6; i += 1) {
+    const hillX = i * 420 - (cameraX * 0.35) % 420;
+    ctx.beginPath();
+    ctx.ellipse(hillX, 520, 280, 130, 0, Math.PI, Math.PI * 2);
+    ctx.fill();
+  }
+  // Sun.
+  ctx.fillStyle = '#ffd93b';
+  ctx.beginPath();
+  ctx.arc(VIEW_W - 90, 80, 38, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Platforms: grass top over earth.
+  for (const p of platforms) {
+    const x = p.x - cameraX;
+    if (x + p.w < 0 || x > VIEW_W) continue;
+    ctx.fillStyle = '#8a5a33';
+    ctx.fillRect(x, p.y, p.w, p.h);
+    ctx.fillStyle = '#3f9e4d';
+    ctx.fillRect(x, p.y, p.w, Math.min(10, p.h));
+  }
+
+  // Goal flag.
+  const goalX = goal.x - cameraX;
+  ctx.fillStyle = '#5b4636';
+  ctx.fillRect(goalX, goal.y, 5, goal.h);
+  ctx.fillStyle = '#d64545';
+  ctx.beginPath();
+  ctx.moveTo(goalX + 5, goal.y + 2);
+  ctx.lineTo(goalX + 48, goal.y + 15);
+  ctx.lineTo(goalX + 5, goal.y + 28);
+  ctx.closePath();
+  ctx.fill();
+
+  // Stars.
+  const spin = performance.now() / 600;
+  for (const star of stars) {
+    if (!star.taken) drawStar(star.x - cameraX, star.y, star.r, spin);
+  }
+
+  for (const blob of blobs) {
+    if (blob.alive) drawBlob(blob, blob.x - cameraX);
+  }
+
+  drawPlayer(player.x - cameraX, player.y);
+
+  // HUD.
+  const collected = stars.filter((s) => s.taken).length;
+  ctx.fillStyle = 'rgba(16, 22, 35, 0.72)';
+  ctx.beginPath();
+  ctx.roundRect(14, 14, 430, 42, 10);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 20px system-ui, sans-serif';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(
+    `Score ${score}   Stars ${collected}/${stars.length}   Lives ${lives}`,
+    28, 36,
+  );
+
+  if (performance.now() < messageUntil && state === 'playing') {
+    ctx.font = 'bold 30px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#17202a';
+    ctx.fillText('Ouch! Try again', VIEW_W / 2, 110);
+    ctx.textAlign = 'left';
+  }
+
+  if (state === 'won' || state === 'gameover') {
+    ctx.fillStyle = 'rgba(16, 22, 35, 0.78)';
+    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 52px system-ui, sans-serif';
+    ctx.fillText(state === 'won' ? 'You reached the flag!' : 'Game over',
+      VIEW_W / 2, VIEW_H / 2 - 40);
+    ctx.font = '24px system-ui, sans-serif';
+    ctx.fillText(`Final score: ${score}`, VIEW_W / 2, VIEW_H / 2 + 8);
+    ctx.font = '19px system-ui, sans-serif';
+    ctx.fillText('Press Enter or tap the game to play again',
+      VIEW_W / 2, VIEW_H / 2 + 48);
+    ctx.textAlign = 'left';
+  }
+}
+
+function frame() {
+  update();
+  draw();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
