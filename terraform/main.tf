@@ -8,14 +8,11 @@ terraform {
     }
   }
 
-  # Uncomment and fill in to keep state in S3 with DynamoDB locking.
-  # backend "s3" {
-  #   bucket         = "your-terraform-state-bucket"
-  #   key            = "jump-quest-game-on-eks/terraform.tfstate"
-  #   region         = "ap-south-1"
-  #   dynamodb_table = "your-terraform-lock-table"
-  #   encrypt        = true
-  # }
+  # Remote state: S3 + DynamoDB locking, configured per environment via
+  # backend.hcl (git-ignored). Copy backend.hcl.example to backend.hcl,
+  # fill in your bucket/table, then: terraform init -backend-config=backend.hcl
+  # For local validation only: terraform init -backend=false
+  backend "s3" {}
 }
 
 provider "aws" {

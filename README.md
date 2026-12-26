@@ -130,7 +130,8 @@ docker run --rm -p 8080:80 jump-quest
 ```bash
 cd terraform
 cp terraform.tfvars.example terraform.tfvars   # adjust region/sizes
-terraform init
+cp backend.hcl.example backend.hcl   # fill in your S3 bucket + DynamoDB lock table
+terraform init -backend-config=backend.hcl
 terraform plan
 terraform apply
 aws eks update-kubeconfig --region ap-south-1 --name jump-quest-cluster

@@ -1,0 +1,9 @@
+# Copy to backend.hcl (git-ignored), fill in your own bucket/table, then:
+#   terraform init -backend-config=backend.hcl
+# Create the bucket with versioning + default encryption, and a DynamoDB
+# table with partition key LockID (String) for state locking.
+bucket         = "your-terraform-state-bucket"
+key            = "jump-quest-game-on-eks/terraform.tfstate"
+region         = "ap-south-1"
+dynamodb_table = "your-terraform-lock-table"
+encrypt        = true
